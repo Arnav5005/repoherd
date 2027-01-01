@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCommands } from "../src/commands.js";
+import { parseCommandHints, parseCommands } from "../src/commands.js";
 
 describe("parseCommands", () => {
   it("finds a command alone on its line, any case, any line", () => {
@@ -46,5 +46,25 @@ describe("parseCommands", () => {
     expect(parseCommands("~~~\n```\n/take\n~~~\n/take")).toEqual(["take"]);
     expect(parseCommands("````\n```\n/take\n```\n````")).toEqual([]);
     expect(parseCommands("````\n```\n/take\n```\n````\n/take")).toEqual(["take"]);
+  });
+});
+
+describe("parseCommandHints", () => {
+  it("detects /take or /release followed by extra text", () => {
+    expect(parseCommandHints("/take please")).toEqual(["take"]);
+    expect(parseCommandHints("/take.")).toEqual(["take"]);
+    expect(parseCommandHints("/take, thanks")).toEqual(["take"]);
+    expect(parseCommandHints("/RELEASE @bob")).toEqual(["release"]);
+  });
+
+  it("ignores longer words, hyphen/slash/digit suffixes, exact commands, quotes, and code blocks", () => {
+    expect(parseCommandHints("/takeover")).toEqual([]);
+    expect(parseCommandHints("/release-notes are ready")).toEqual([]);
+    expect(parseCommandHints("/release/v1 is the branch")).toEqual([]);
+    expect(parseCommandHints("/take2")).toEqual([]);
+    expect(parseCommandHints("/take")).toEqual([]);
+    expect(parseCommandHints("> /take please")).toEqual([]);
+    expect(parseCommandHints("```\n/take please\n```")).toEqual([]);
+    expect(parseCommandHints("    /take please")).toEqual([]);
   });
 });

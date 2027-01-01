@@ -16,12 +16,9 @@ function findClosingBackticks(line: string, start: number, count: number): numbe
   return -1;
 }
 
-/**
- * Find /commands in a comment. A command must be alone on its line, outside code blocks,
- * block quotes and indented code, so quoting someone's "/take" never triggers anything.
- */
-export function parseCommands(body: string): Command[] {
-  const found = new Set<Command>();
+/** Trimmed lines of a comment outside code blocks, HTML comments, block quotes and indented code. */
+function commandLines(body: string): string[] {
+  const lines: string[] = [];
   let fenceChar: "`" | "~" | null = null;
   let fenceLen = 0;
   let inHtmlComment = false;
@@ -84,9 +81,33 @@ export function parseCommands(body: string): Command[] {
       continue;
     }
     if (/^( {4}|\t)/.test(cleaned) || trimmed.startsWith(">")) continue;
-    const match = /^\/([a-z]+)$/i.exec(trimmed);
+    lines.push(trimmed);
+  }
+  return lines;
+}
+
+function matchCommand(pattern: RegExp, body: string): Command[] {
+  const found = new Set<Command>();
+  for (const line of commandLines(body)) {
+    const match = pattern.exec(line);
     const name = match?.[1]?.toLowerCase();
     if (name && (COMMANDS as readonly string[]).includes(name)) found.add(name as Command);
   }
   return [...found];
+}
+
+/**
+ * Find /commands in a comment. A command must be alone on its line, outside code blocks,
+ * block quotes and indented code, so quoting someone's "/take" never triggers anything.
+ */
+export function parseCommands(body: string): Command[] {
+  return matchCommand(/^\/([a-z]+)$/i, body);
+}
+
+/**
+ * Find lines that start with a known /command followed by extra text (e.g. "/take please" or "/take."),
+ * ignoring longer words like "/takeover", quotes, and code blocks.
+ */
+export function parseCommandHints(body: string): Command[] {
+  return matchCommand(/^\/([a-z]+)(?![\w/-]).+$/i, body);
 }
