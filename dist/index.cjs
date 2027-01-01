@@ -51727,12 +51727,13 @@ function date4(params) {
 // src/messages.ts
 var list = (nums) => nums.map((n) => `#${n}`).join(", ");
 var messages = {
+  help: () => "Use `/take` to claim this issue or `/release` to give it back. Put one command on its own line.",
   assigned: (user) => `@${user}, this issue is now assigned to you. Comment \`/release\` if you can't continue, that's completely fine.`,
   released: (user) => `@${user}, you've been unassigned. Thanks for letting us know! Someone else can now comment \`/take\`.`,
   alreadyYours: (user) => `@${user}, this issue is already assigned to you.`,
-  takenBy: (user, assignees) => `@${user}, this issue is already assigned to ${assignees.map((a) => `@${a}`).join(", ")}. Please pick another open issue.`,
+  takenBy: (user, assignees, owner, repo) => `@${user}, this issue is already assigned to ${assignees.map((a) => `@${a}`).join(", ")}. [Pick another open issue](https://github.com/${owner}/${repo}/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee).`,
   closed: (user) => `@${user}, this issue is closed, so it can't be taken.`,
-  isPullRequest: (user) => `@${user}, \`/take\` works on issues, not pull requests.`,
+  isPullRequest: (user) => `@${user}, these commands work on issues, not pull requests.`,
   blocked: (user, labels) => `@${user}, issues labelled ${labels.map((l) => `\`${l}\``).join(", ")} can't be claimed with \`/take\`.`,
   limit: (user, max, held) => `@${user}, you already have ${held.length} open assigned issue${held.length === 1 ? "" : "s"} here (${list(held)}), and the limit is ${max}. Finish one, or comment \`/release\` on it, then try again.`,
   notAssigned: (user) => `@${user}, this issue isn't assigned to you, so there's nothing to release.`,
@@ -51894,17 +51895,81 @@ function renderSummary(author, ran) {
 }
 
 // src/commands.ts
-var COMMANDS = ["take", "release"];
+var COMMANDS = ["take", "release", "help"];
+function findClosingBackticks(line, start, count) {
+  let i = start;
+  while (i < line.length) {
+    if (line[i] === "`") {
+      let end = i;
+      while (end < line.length && line[end] === "`") end++;
+      if (end - i === count) return i;
+      i = end;
+    } else {
+      i++;
+    }
+  }
+  return -1;
+}
 function parseCommands(body) {
   const found = /* @__PURE__ */ new Set();
-  let inFence = false;
+  let fenceChar = null;
+  let fenceLen = 0;
+  let inHtmlComment = false;
   for (const line of body.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (/^(```|~~~)/.test(trimmed)) {
-      inFence = !inFence;
+    if (fenceChar !== null) {
+      const trimmed2 = line.trim();
+      if (trimmed2.length >= fenceLen && [...trimmed2].every((ch) => ch === fenceChar)) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
       continue;
     }
-    if (inFence || /^( {4}|\t)/.test(line) || trimmed.startsWith(">")) continue;
+    let cleaned = "";
+    let i = 0;
+    while (i < line.length) {
+      if (inHtmlComment) {
+        const end = line.indexOf("-->", i);
+        if (end === -1) {
+          i = line.length;
+        } else {
+          inHtmlComment = false;
+          i = end + 3;
+        }
+      } else if (line[i] === "`") {
+        let tickEnd = i;
+        while (tickEnd < line.length && line[tickEnd] === "`") tickEnd++;
+        const tickCount = tickEnd - i;
+        const closeIdx = findClosingBackticks(line, tickEnd, tickCount);
+        if (closeIdx !== -1) {
+          cleaned += line.slice(i, closeIdx + tickCount);
+          i = closeIdx + tickCount;
+        } else {
+          cleaned += line.slice(i, tickEnd);
+          i = tickEnd;
+        }
+      } else if (line.startsWith("<!--", i)) {
+        inHtmlComment = true;
+        i += 4;
+      } else {
+        const nextTick = line.indexOf("`", i);
+        const nextComment = line.indexOf("<!--", i);
+        let next = line.length;
+        if (nextTick !== -1 && nextTick < next) next = nextTick;
+        if (nextComment !== -1 && nextComment < next) next = nextComment;
+        cleaned += line.slice(i, next);
+        i = next;
+      }
+    }
+    const trimmed = cleaned.trim();
+    if (!trimmed) continue;
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+    const fence = fenceMatch?.[1];
+    if (fence) {
+      fenceChar = fence[0];
+      fenceLen = fence.length;
+      continue;
+    }
+    if (/^( {4}|\t)/.test(cleaned) || trimmed.startsWith(">")) continue;
     const match = /^\/([a-z]+)$/i.exec(trimmed);
     const name = match?.[1]?.toLowerCase();
     if (name && COMMANDS.includes(name)) found.add(name);
@@ -51922,6 +51987,7 @@ async function runClaims(event, config2, reader) {
   const n = event.issueNumber;
   const reply = (body) => [{ type: "comment", issue: n, body }];
   if (event.isPullRequest) return reply(messages.isPullRequest(user));
+  if (commands.includes("help")) return reply(messages.help());
   if (commands.length > 1) return reply(messages.bothCommands(user));
   const issue3 = await reader.issue(n);
   const mine = issue3.assignees.some((a) => same(a, user));
@@ -51931,7 +51997,7 @@ async function runClaims(event, config2, reader) {
   }
   if (issue3.state === "closed") return reply(messages.closed(user));
   if (mine) return reply(messages.alreadyYours(user));
-  if (issue3.assignees.length > 0) return reply(messages.takenBy(user, issue3.assignees));
+  if (issue3.assignees.length > 0) return reply(messages.takenBy(user, issue3.assignees, event.owner, event.repo));
   const blocked = issue3.labels.filter((l) => config2.claims.blocked_labels.some((b) => same(b, l)));
   if (blocked.length > 0) return reply(messages.blocked(user, blocked));
   const held = (await reader.openIssuesAssignedTo(user)).filter((i) => i !== n);
