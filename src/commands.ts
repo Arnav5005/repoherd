@@ -1,14 +1,24 @@
 export const COMMANDS = ["take", "release", "help"] as const;
 export type Command = (typeof COMMANDS)[number];
 
+/**
+ * Words people know from other bots, mapped to ours so nothing else has to change.
+ */
+const ALIASES: Record<string, Command> = {
+  assign: "take",
+  claim: "take",
+  unassign: "release",
+  unclaim: "release",
+};
+
 export interface ParsedCommand {
   name: Command;
-  /** The login in `/release @login`, without the @. No other command takes an argument. */
+  /** The login in `/release @login` (or an alias of it), without the @. No other command takes an argument. */
   target?: string;
 }
 
 /** Exactly GitHub's login rules, so nothing but a username can ever reach a feature. */
-const RELEASE_USER = /^\/release[ \t]+@((?=.{1,39}$)[a-z\d]+(?:-[a-z\d]+)*)$/i;
+const RELEASE_USER = /^\/(?:release|unassign|unclaim)[ \t]+@((?=.{1,39}$)[a-z\d]+(?:-[a-z\d]+)*)$/i;
 
 function findClosingBackticks(line: string, start: number, count: number): number {
   let i = start;
@@ -96,8 +106,8 @@ function commandLines(body: string): string[] {
 }
 
 function toCommand(word: string | undefined): Command | undefined {
-  const name = word?.toLowerCase();
-  return COMMANDS.find((c) => c === name);
+  const name = word?.toLowerCase() ?? "";
+  return COMMANDS.find((c) => c === (ALIASES[name] ?? name));
 }
 
 /**

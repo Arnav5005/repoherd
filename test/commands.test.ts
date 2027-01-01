@@ -25,6 +25,17 @@ describe("parseCommands", () => {
   it("ignores unknown commands and returns each command once", () => {
     expect(parseCommands("/merge\n/take\n/take")).toEqual([{ name: "take" }]);
     expect(parseCommands("/take\n/release")).toEqual([{ name: "take" }, { name: "release" }]);
+    expect(parseCommands("/take\n/assign")).toEqual([{ name: "take" }]);
+    expect(parseCommands("/assign\n/release")).toEqual([{ name: "take" }, { name: "release" }]);
+  });
+
+  it("resolves aliases", () => {
+    expect(parseCommands("/assign")).toEqual([{ name: "take" }]);
+    expect(parseCommands("/claim")).toEqual([{ name: "take" }]);
+    expect(parseCommands("/unassign")).toEqual([{ name: "release" }]);
+    expect(parseCommands("/unclaim")).toEqual([{ name: "release" }]);
+    expect(parseCommands("/unassign @alice")).toEqual([{ name: "release", target: "alice" }]);
+    expect(parseCommandHints("/assign please")).toEqual(["take"]);
   });
 
   it("reads the username in /release @user, any case", () => {
