@@ -51738,6 +51738,11 @@ var messages = {
   limit: (user, max, held) => `@${user}, you already have ${held.length} open assigned issue${held.length === 1 ? "" : "s"} here (${list(held)}), and the limit is ${max}. Finish one, or comment \`/release\` on it, then try again.`,
   notAssigned: (user) => `@${user}, this issue isn't assigned to you, so there's nothing to release.`,
   bothCommands: (user) => `@${user}, that comment has both \`/take\` and \`/release\`. Please post just one.`,
+  severalReleases: (user) => `@${user}, that comment has more than one \`/release\`. Please post one per comment.`,
+  releaseOthersRefused: (user) => `@${user}, only maintainers can release someone else's claim. To give back your own, comment \`/release\` without a name.`,
+  // In backticks: this person has nothing to do with the issue, so don't notify them.
+  targetNotAssigned: (user, target) => `@${user}, this issue isn't assigned to \`${target}\`, so there's nothing to release.`,
+  releasedByMaintainer: (maintainer, user) => `@${user}, @${maintainer} has unassigned you from this issue so someone else can comment \`/take\`. Still working on it? Just say so here.`,
   commandNotAlone: (user, command) => `@${user}, \`/${command}\` only works when it is alone on its line.`,
   // Pull request checks
   checksHeading: "### RepoHerd checks",
@@ -51836,7 +51841,8 @@ function toEvent(ctx) {
       comment: {
         body: String(p.comment.body ?? ""),
         author: String(p.comment.user?.login ?? ""),
-        authorIsBot: p.comment.user?.type === "Bot"
+        authorIsBot: p.comment.user?.type === "Bot",
+        authorIsMaintainer: MAINTAINER_ROLES.includes(p.comment.author_association)
       }
     };
   }
@@ -51912,6 +51918,7 @@ function renderSummary(author, ran) {
 
 // src/commands.ts
 var COMMANDS = ["take", "release", "help"];
+var RELEASE_USER = /^\/release[ \t]+@((?=.{1,39}$)[a-z\d]+(?:-[a-z\d]+)*)$/i;
 function findClosingBackticks(line, start, count) {
   let i = start;
   while (i < line.length) {
@@ -51990,20 +51997,30 @@ function commandLines(body) {
   }
   return lines;
 }
-function matchCommand(pattern, body) {
-  const found = /* @__PURE__ */ new Set();
-  for (const line of commandLines(body)) {
-    const match = pattern.exec(line);
-    const name = match?.[1]?.toLowerCase();
-    if (name && COMMANDS.includes(name)) found.add(name);
-  }
-  return [...found];
+function toCommand(word) {
+  const name = word?.toLowerCase();
+  return COMMANDS.find((c) => c === name);
 }
 function parseCommands(body) {
-  return matchCommand(/^\/([a-z]+)$/i, body);
+  const found = /* @__PURE__ */ new Map();
+  for (const line of commandLines(body)) {
+    const target = RELEASE_USER.exec(line)?.[1];
+    if (target) {
+      found.set(`release @${target.toLowerCase()}`, { name: "release", target });
+      continue;
+    }
+    const name = toCommand(/^\/([a-z]+)$/i.exec(line)?.[1]);
+    if (name) found.set(name, { name });
+  }
+  return [...found.values()];
 }
 function parseCommandHints(body) {
-  return matchCommand(/^\/([a-z]+)(?![\w/-]).+$/i, body);
+  const found = /* @__PURE__ */ new Set();
+  for (const line of commandLines(body)) {
+    const name = toCommand(/^\/([a-z]+)(?![\w/-]).+$/i.exec(line)?.[1]);
+    if (name) found.add(name);
+  }
+  return [...found];
 }
 
 // src/features/claims.ts
@@ -52011,20 +52028,30 @@ var same = (a, b) => a.toLowerCase() === b.toLowerCase();
 async function runClaims(event, config2, reader) {
   if (!config2.claims.enabled || event.kind !== "issue_comment" || event.comment.authorIsBot) return [];
   const commands = parseCommands(event.comment.body);
+  const command = commands[0];
   const user = event.comment.author;
   const n = event.issueNumber;
   const reply = (body) => [{ type: "comment", issue: n, body }];
-  if (commands.length === 0) {
+  if (!command) {
     const [hint] = parseCommandHints(event.comment.body);
     if (!hint) return [];
     return reply(event.isPullRequest ? messages.isPullRequest(user) : messages.commandNotAlone(user, hint));
   }
   if (event.isPullRequest) return reply(messages.isPullRequest(user));
-  if (commands.includes("help")) return reply(messages.help());
-  if (commands.length > 1) return reply(messages.bothCommands(user));
+  if (commands.some((c) => c.name === "help")) return reply(messages.help());
+  if (commands.length > 1) {
+    return reply(commands.some((c) => c.name === "take") ? messages.bothCommands(user) : messages.severalReleases(user));
+  }
+  if (command.target && !event.comment.authorIsMaintainer) return reply(messages.releaseOthersRefused(user));
   const issue3 = await reader.issue(n);
   const mine = issue3.assignees.some((a) => same(a, user));
-  if (commands[0] === "release") {
+  if (command.target) {
+    const { target } = command;
+    const assignee = issue3.assignees.find((a) => same(a, target));
+    if (!assignee) return reply(messages.targetNotAssigned(user, target));
+    return [{ type: "unassign", issue: n, login: assignee }, ...reply(messages.releasedByMaintainer(user, assignee))];
+  }
+  if (command.name === "release") {
     if (!mine) return reply(messages.notAssigned(user));
     return [{ type: "unassign", issue: n, login: user }, ...reply(messages.released(user))];
   }
