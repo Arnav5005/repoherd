@@ -33,6 +33,9 @@ export const messages = {
   checksStatusSkippedBot: "Not checked: opened by a bot",
   checksStatusSkippedMaintainer: "Not checked: opened by a maintainer",
   checksStatusFailed: (failed: string[]) => `Failing: ${failed.join(", ")}`,
+  titleLengthOk: () => "Title looks good.",
+  titleTooShort: (min: number) =>
+    `Please describe the change in a title of at least ${min} character${min === 1 ? "" : "s"}.`,
   linkedIssueFound: (issues: number[]) => `Closes ${list(issues)}.`,
   linkedIssueMissing: () =>
     "No linked issue. Add `Closes #123` (with the real issue number) to the pull request description.",
