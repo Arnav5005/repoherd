@@ -51742,6 +51742,8 @@ var messages = {
   checksAllPassed: (user) => `@${user}, everything looks good. A maintainer will review your pull request soon. Thank you!`,
   checksSomeFailed: (user) => `@${user}, thanks for the pull request! Please fix the items marked \u274C below. This comment updates itself when you push or edit the description.`,
   checksStatusPassed: "All RepoHerd checks passed",
+  checksStatusSkippedBot: "Not checked: opened by a bot",
+  checksStatusSkippedMaintainer: "Not checked: opened by a maintainer",
   checksStatusFailed: (failed) => `Failing: ${failed.join(", ")}`,
   linkedIssueFound: (issues) => `Closes ${list(issues)}.`,
   linkedIssueMissing: () => "No linked issue. Add `Closes #123` (with the real issue number) to the pull request description."
@@ -51848,15 +51850,17 @@ var CHECKS_MARKER = "<!-- repoherd:checks -->";
 var STATUS_CONTEXT = "repoherd/checks";
 async function runChecks(event, config2, reader) {
   if (event.kind !== "pull_request" || !config2.checks.enabled) return [];
-  if (event.isDraft || event.authorIsBot) return [];
+  if (event.isDraft) return [];
   const { pr } = event;
-  if (config2.checks.skip_maintainers && pr.authorIsMaintainer) return [];
-  const ran = [];
-  for (const check2 of CHECKS) {
-    const checkConfig = config2.checks[check2.id];
-    if (checkConfig.enabled) ran.push({ check: check2, result: await check2.run(pr, checkConfig, reader) });
+  const configOf = (check2) => config2.checks[check2.id];
+  const enabled = CHECKS.filter((check2) => configOf(check2).enabled);
+  if (enabled.length === 0) return [];
+  const skipped = event.authorIsBot ? messages.checksStatusSkippedBot : config2.checks.skip_maintainers && pr.authorIsMaintainer ? messages.checksStatusSkippedMaintainer : null;
+  if (skipped !== null) {
+    return [{ type: "status", sha: pr.headSha, state: "success", description: skipped, context: STATUS_CONTEXT }];
   }
-  if (ran.length === 0) return [];
+  const ran = [];
+  for (const check2 of enabled) ran.push({ check: check2, result: await check2.run(pr, configOf(check2), reader) });
   const failed = ran.filter((r) => !r.result.passed).map((r) => r.check.title);
   const actions = [
     {
