@@ -51746,6 +51746,8 @@ var messages = {
   checksStatusSkippedBot: "Not checked: opened by a bot",
   checksStatusSkippedMaintainer: "Not checked: opened by a maintainer",
   checksStatusFailed: (failed) => `Failing: ${failed.join(", ")}`,
+  titleLengthOk: () => "Title looks good.",
+  titleTooShort: (min) => `Please describe the change in a title of at least ${min} character${min === 1 ? "" : "s"}.`,
   linkedIssueFound: (issues) => `Closes ${list(issues)}.`,
   linkedIssueMissing: () => "No linked issue. Add `Closes #123` (with the real issue number) to the pull request description."
 };
@@ -51766,8 +51768,21 @@ var linkedIssue = defineCheck({
   }
 });
 
+// src/checks/title-length.ts
+var titleLength = defineCheck({
+  id: "title_length",
+  title: "Title length",
+  config: external_exports.strictObject({
+    enabled: external_exports.boolean().default(false),
+    min_length: external_exports.number().int().min(1).default(10)
+  }),
+  async run(pr, config2) {
+    return pr.title.trim().length >= config2.min_length ? { passed: true, message: messages.titleLengthOk() } : { passed: false, message: messages.titleTooShort(config2.min_length) };
+  }
+});
+
 // src/checks/index.ts
-var CHECKS = [linkedIssue];
+var CHECKS = [linkedIssue, titleLength];
 
 // src/config.ts
 var ClaimsSchema = external_exports.strictObject({
