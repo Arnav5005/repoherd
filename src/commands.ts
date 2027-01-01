@@ -1,6 +1,15 @@
 export const COMMANDS = ["take", "release", "help"] as const;
 export type Command = (typeof COMMANDS)[number];
 
+export interface ParsedCommand {
+  name: Command;
+  /** The login in `/release @login`, without the @. No other command takes an argument. */
+  target?: string;
+}
+
+/** Exactly GitHub's login rules, so nothing but a username can ever reach a feature. */
+const RELEASE_USER = /^\/release[ \t]+@((?=.{1,39}$)[a-z\d]+(?:-[a-z\d]+)*)$/i;
+
 function findClosingBackticks(line: string, start: number, count: number): number {
   let i = start;
   while (i < line.length) {
@@ -86,22 +95,27 @@ function commandLines(body: string): string[] {
   return lines;
 }
 
-function matchCommand(pattern: RegExp, body: string): Command[] {
-  const found = new Set<Command>();
-  for (const line of commandLines(body)) {
-    const match = pattern.exec(line);
-    const name = match?.[1]?.toLowerCase();
-    if (name && (COMMANDS as readonly string[]).includes(name)) found.add(name as Command);
-  }
-  return [...found];
+function toCommand(word: string | undefined): Command | undefined {
+  const name = word?.toLowerCase();
+  return COMMANDS.find((c) => c === name);
 }
 
 /**
  * Find /commands in a comment. A command must be alone on its line, outside code blocks,
  * block quotes and indented code, so quoting someone's "/take" never triggers anything.
  */
-export function parseCommands(body: string): Command[] {
-  return matchCommand(/^\/([a-z]+)$/i, body);
+export function parseCommands(body: string): ParsedCommand[] {
+  const found = new Map<string, ParsedCommand>();
+  for (const line of commandLines(body)) {
+    const target = RELEASE_USER.exec(line)?.[1];
+    if (target) {
+      found.set(`release @${target.toLowerCase()}`, { name: "release", target });
+      continue;
+    }
+    const name = toCommand(/^\/([a-z]+)$/i.exec(line)?.[1]);
+    if (name) found.set(name, { name });
+  }
+  return [...found.values()];
 }
 
 /**
@@ -109,5 +123,10 @@ export function parseCommands(body: string): Command[] {
  * ignoring longer words like "/takeover", quotes, and code blocks.
  */
 export function parseCommandHints(body: string): Command[] {
-  return matchCommand(/^\/([a-z]+)(?![\w/-]).+$/i, body);
+  const found = new Set<Command>();
+  for (const line of commandLines(body)) {
+    const name = toCommand(/^\/([a-z]+)(?![\w/-]).+$/i.exec(line)?.[1]);
+    if (name) found.add(name);
+  }
+  return [...found];
 }

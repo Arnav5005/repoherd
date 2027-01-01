@@ -23,11 +23,12 @@ pr_size:
 
 ## Issue claims: `claims`
 
-| Comment    | What happens                                                                                     |
-| ---------- | ------------------------------------------------------------------------------------------------ |
-| `/take`    | You get the issue, unless it's closed, taken, has a blocked label, or you already hold too many. |
-| `/help`    | Lists `/take` and `/release`. Other commands in the same comment are ignored.                    |
-| `/release` | You give the issue back so someone else can take it.                                             |
+| Comment          | What happens                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| `/take`          | You get the issue, unless it's closed, taken, has a blocked label, or you already hold too many. |
+| `/release`       | You give the issue back so someone else can take it.                                             |
+| `/release @user` | Maintainers only: takes the issue back from that person.                                         |
+| `/help`          | Lists `/take` and `/release`. Other commands in the same comment are ignored.                    |
 
 If RepoHerd says no, it replies with the reason. A command only counts when it is alone on its line, so quoting someone else's `/take` does nothing.
 
