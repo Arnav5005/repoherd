@@ -51738,6 +51738,7 @@ var messages = {
   limit: (user, max, held) => `@${user}, you already have ${held.length} open assigned issue${held.length === 1 ? "" : "s"} here (${list(held)}), and the limit is ${max}. Finish one, or comment \`/release\` on it, then try again.`,
   notAssigned: (user) => `@${user}, this issue isn't assigned to you, so there's nothing to release.`,
   bothCommands: (user) => `@${user}, that comment has both \`/take\` and \`/release\`. Please post just one.`,
+  commandNotAlone: (user, command) => `@${user}, \`/${command}\` only works when it is alone on its line.`,
   // Pull request checks
   checksHeading: "### RepoHerd checks",
   checksAllPassed: (user) => `@${user}, everything looks good. A maintainer will review your pull request soon. Thank you!`,
@@ -51925,8 +51926,8 @@ function findClosingBackticks(line, start, count) {
   }
   return -1;
 }
-function parseCommands(body) {
-  const found = /* @__PURE__ */ new Set();
+function commandLines(body) {
+  const lines = [];
   let fenceChar = null;
   let fenceLen = 0;
   let inHtmlComment = false;
@@ -51985,11 +51986,24 @@ function parseCommands(body) {
       continue;
     }
     if (/^( {4}|\t)/.test(cleaned) || trimmed.startsWith(">")) continue;
-    const match = /^\/([a-z]+)$/i.exec(trimmed);
+    lines.push(trimmed);
+  }
+  return lines;
+}
+function matchCommand(pattern, body) {
+  const found = /* @__PURE__ */ new Set();
+  for (const line of commandLines(body)) {
+    const match = pattern.exec(line);
     const name = match?.[1]?.toLowerCase();
     if (name && COMMANDS.includes(name)) found.add(name);
   }
   return [...found];
+}
+function parseCommands(body) {
+  return matchCommand(/^\/([a-z]+)$/i, body);
+}
+function parseCommandHints(body) {
+  return matchCommand(/^\/([a-z]+)(?![\w/-]).+$/i, body);
 }
 
 // src/features/claims.ts
@@ -51997,10 +52011,14 @@ var same = (a, b) => a.toLowerCase() === b.toLowerCase();
 async function runClaims(event, config2, reader) {
   if (!config2.claims.enabled || event.kind !== "issue_comment" || event.comment.authorIsBot) return [];
   const commands = parseCommands(event.comment.body);
-  if (commands.length === 0) return [];
   const user = event.comment.author;
   const n = event.issueNumber;
   const reply = (body) => [{ type: "comment", issue: n, body }];
+  if (commands.length === 0) {
+    const [hint] = parseCommandHints(event.comment.body);
+    if (!hint) return [];
+    return reply(event.isPullRequest ? messages.isPullRequest(user) : messages.commandNotAlone(user, hint));
+  }
   if (event.isPullRequest) return reply(messages.isPullRequest(user));
   if (commands.includes("help")) return reply(messages.help());
   if (commands.length > 1) return reply(messages.bothCommands(user));
