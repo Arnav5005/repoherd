@@ -51918,7 +51918,13 @@ function renderSummary(author, ran) {
 
 // src/commands.ts
 var COMMANDS = ["take", "release", "help"];
-var RELEASE_USER = /^\/release[ \t]+@((?=.{1,39}$)[a-z\d]+(?:-[a-z\d]+)*)$/i;
+var ALIASES = {
+  assign: "take",
+  claim: "take",
+  unassign: "release",
+  unclaim: "release"
+};
+var RELEASE_USER = /^\/(?:release|unassign|unclaim)[ \t]+@((?=.{1,39}$)[a-z\d]+(?:-[a-z\d]+)*)$/i;
 function findClosingBackticks(line, start, count) {
   let i = start;
   while (i < line.length) {
@@ -51998,8 +52004,8 @@ function commandLines(body) {
   return lines;
 }
 function toCommand(word) {
-  const name = word?.toLowerCase();
-  return COMMANDS.find((c) => c === name);
+  const name = word?.toLowerCase() ?? "";
+  return COMMANDS.find((c) => c === (ALIASES[name] ?? name));
 }
 function parseCommands(body) {
   const found = /* @__PURE__ */ new Map();
